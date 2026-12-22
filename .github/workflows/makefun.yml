@@ -41,8 +41,9 @@ jobs:
         env:
           MAKEFUN_API_KEY: ${{ secrets.MAKEFUN_API_KEY }}
         run: |
-          node "$KIT_DIR/cli/makefun.mjs" fee show "$SLUG" --json | tee /tmp/fee.json
-          grep -q "no_entry_fee" /tmp/fee.json
+          node "$KIT_DIR/cli/makefun.mjs" fee show "$SLUG" > /tmp/fee.txt 2>&1 || true
+          cat /tmp/fee.txt
+          grep -q "no_entry_fee" /tmp/fee.txt
       - name: Write the wallet secret to a private file without printing it
         env:
           MAKEFUN_WALLET_JSON: ${{ secrets.MAKEFUN_WALLET_JSON }}
