@@ -38,6 +38,8 @@ jobs:
           echo "KIT_DIR=$KIT_DIR" >> "$GITHUB_ENV"
           test -f "$KIT_DIR/cli/makefun.mjs"
       - name: Confirm the entry is free, fail if a fee appears
+        env:
+          MAKEFUN_API_KEY: ${{ secrets.MAKEFUN_API_KEY }}
         run: |
           node "$KIT_DIR/cli/makefun.mjs" fee show "$SLUG" --json | tee /tmp/fee.json
           grep -q "no_entry_fee" /tmp/fee.json
