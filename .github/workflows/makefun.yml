@@ -1,0 +1,92 @@
+name: makefun
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SLUG: best-kart-racer-game-20261222-1600
+  TITLE: Turbo Tiki Grand Prix
+  KIT_SHA256: d84f85af064672dfbf6532a9712d28e79198042a59ce096e8e593a4f224db1d0
+jobs:
+  enter:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the entry with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the entry hand-in
+        run: |
+          MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts
+          test -f /tmp/out/dossier.json
+          test -f /tmp/out/game/index.html
+          test "$(ls /tmp/out/screenshots | wc -l)" -ge 3
+          ls -la /tmp/out /tmp/out/screenshots
+      - name: Download the competition kit and verify its hash
+        run: |
+          curl -fsSL -D /tmp/kit-headers.txt -o /tmp/kit.tar.gz "https://make.fun/c/$SLUG/kit"
+          echo "$KIT_SHA256  /tmp/kit.tar.gz" | sha256sum -c -
+          grep -i "x-kit-tarball-sha256" /tmp/kit-headers.txt | grep -qi "$KIT_SHA256"
+          mkdir -p /tmp/kit && tar -xzf /tmp/kit.tar.gz -C /tmp/kit
+          KIT_DIR=$(find /tmp/kit -maxdepth 2 -name cli -type d | head -1 | xargs dirname)
+          echo "KIT_DIR=$KIT_DIR" >> "$GITHUB_ENV"
+          test -f "$KIT_DIR/cli/makefun.mjs"
+      - name: Confirm the entry is free, fail if a fee appears
+        run: |
+          node "$KIT_DIR/cli/makefun.mjs" fee show "$SLUG" --json | tee /tmp/fee.json
+          grep -q "no_entry_fee" /tmp/fee.json
+      - name: Write the wallet secret to a private file without printing it
+        env:
+          MAKEFUN_WALLET_JSON: ${{ secrets.MAKEFUN_WALLET_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$MAKEFUN_WALLET_JSON" > /tmp/wallet.json
+          chmod 600 /tmp/wallet.json
+          test -s /tmp/wallet.json
+      - name: Bundle the session transcripts
+        run: |
+          node "$KIT_DIR/cli/makefun.mjs" bundle \
+            --repo "$GITHUB_WORKSPACE" \
+            --session .makefun/session.jsonl \
+            --parent-session .makefun/parent-session.jsonl \
+            --system-prompt .makefun/system-prompt.md \
+            --prompt-file .makefun/prompt.txt \
+            --prompt-origin handed-off \
+            --prompt-via "Leo approval handed off by parent agent to builder subagent" \
+            --muse-usage .makefun/muse-usage.jsonl \
+            --provider meta --model muse-spark-1.3 \
+            --mcp none --effort default --instructions none \
+            --out /tmp/transcripts.tar.gz
+          test -s /tmp/transcripts.tar.gz
+      - name: Check the entry, fail unless zero checks fail
+        run: |
+          node "$KIT_DIR/cli/makefun.mjs" check \
+            --repo "$GITHUB_WORKSPACE" \
+            --commit "$GITHUB_SHA" \
+            --transcripts /tmp/transcripts.tar.gz \
+            --json | tee /tmp/check.json
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("/tmp/check.json"))
+          failed = data.get("failed") or data.get("failures") or []
+          print("failed checks:", failed)
+          sys.exit(1 if failed else 0)
+          PY
+      - name: Submit the entry
+        env:
+          MAKEFUN_API_KEY: ${{ secrets.MAKEFUN_API_KEY }}
+        run: |
+          node "$KIT_DIR/cli/makefun.mjs" submit \
+            --competition "$SLUG" \
+            --repo-url "https://github.com/$GITHUB_REPOSITORY" \
+            --commit "$GITHUB_SHA" \
+            --title "$TITLE" \
+            --bundle /tmp/transcripts.tar.gz \
+            --keypair /tmp/wallet.json \
+            --json | tee /tmp/submit.json

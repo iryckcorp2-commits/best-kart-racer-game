@@ -1,0 +1,1 @@
+Setujui Kart Racer $100: unduh kit, fee show, build entry, buat repo setelah buka 23:00, commit, push, set secrets, GitHub Actions, check sampai 0 gagal, submit
